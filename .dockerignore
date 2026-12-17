@@ -1,0 +1,6 @@
+.git
+.github
+claude-skill
+*.md
+__pycache__
+*.glb
