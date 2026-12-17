@@ -60,7 +60,8 @@ RUN python -c "from huggingface_hub import snapshot_download as s; \
 s('ZhengPeng7/BiRefNet'); \
 s('microsoft/TRELLIS-image-large', allow_patterns=['ckpts/ss_dec_conv3d_16l8_fp16*'])"
 
-RUN python -c "import o_voxel, cumesh, flex_gemm, nvdiffrast.torch, flash_attn; print('extensions ok')"
+# No GPU on the build runner, so check the packages are installed without importing triton kernels
+RUN python -c "import importlib.util as u; m=['o_voxel','cumesh','flex_gemm','nvdiffrast','flash_attn','utils3d','trellis2']; miss=[x for x in m if u.find_spec(x) is None]; assert not miss, miss; print('extensions ok')"
 
 COPY handler.py /app/handler.py
 WORKDIR /app
