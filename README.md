@@ -64,4 +64,4 @@ GLBs up to 6.5 MB are returned inline as glb_base64. Larger ones are uploaded to
 Supabase bucket trellis-tmp and returned as glb_url (signed, 15 min) plus delete_url
 (the trellis-delete Edge Function, HMAC-signed, 1 h). The client deletes the object right after
 downloading, and each upload first removes leftovers older than 1 hour. Needs endpoint env
-SUPABASE_URL and SUPABASE_SERVICE_KEY (RunPod secrets). Input delivery: auto | url | inline.
+SUPABASE_URL, SUPABASE_SERVICE_KEY and TRELLIS_DELETE_SECRET (RunPod secrets). Input delivery: auto | url | inline.

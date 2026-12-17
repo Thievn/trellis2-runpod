@@ -26,7 +26,9 @@ Env:
   TRELLIS2_LOW_VRAM  auto | 0 | 1  (auto = on below 40 GB VRAM)
   SUPABASE_URL, SUPABASE_SERVICE_KEY
                      optional: private bucket trellis-tmp for GLBs over 6.5 MB. The service key
-                     also signs delete links for the trellis-delete Edge Function.
+                     also used for uploads, signed download links and the stale-file sweep.
+  TRELLIS_DELETE_SECRET
+                     shared with the trellis-delete Edge Function; signs the delete link.
 """
 import base64
 import glob
@@ -134,7 +136,8 @@ def _sb_store(data, job_id):
     signed = sg.json().get("signedURL") or sg.json().get("signedUrl")
     glb_url = signed if signed.startswith("http") else f"{url}/storage/v1{signed}"
     exp = int(time.time()) + DELETE_TOKEN_TTL
-    sig = hmac.new(key.encode(), f"{name}.{exp}".encode(), hashlib.sha256).hexdigest()
+    sign_key = os.environ.get("TRELLIS_DELETE_SECRET") or key
+    sig = hmac.new(sign_key.encode(), f"{name}.{exp}".encode(), hashlib.sha256).hexdigest()
     delete_url = f"{url}/functions/v1/trellis-delete?" + urllib.parse.urlencode({"path": name, "exp": exp, "sig": sig})
     return glb_url, delete_url
 
