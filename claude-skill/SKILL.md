@@ -69,6 +69,14 @@ The script submits to `/run`, polls `/status/{id}` every few seconds (default ti
 enough for a cold start), cancels the job on timeout or Ctrl+C so nothing keeps billing,
 checks the GLB header, then writes `<name>.glb` plus `<name>.json` with the stats.
 
+**Large models:** GLBs up to 6.5 MB come back inline. Bigger ones (common with 2048 textures)
+are put in temporary private storage, and the worker returns a download link plus a signed
+delete link. The script downloads the file, checks it, and immediately deletes the temporary
+copy, so storage stays empty. If cleanup fails, leftovers older than 1 hour are removed on the
+next large job. The JSON report shows `delivery` (inline or supabase) and `temp_cleanup`.
+Use `--delivery url` to always use the download link, or `--delivery inline` to force base64.
+Nothing about storage needs a key on this machine.
+
 ## Report back
 
 Tell the user the file path, size in MB, triangle count, texture size, seed, and how long it took,
@@ -78,7 +86,8 @@ all read from the printed JSON. On failure, quote the error line and use the fix
 |---|---|
 | `RUNPOD_API_KEY / ENDPOINT_ID is not set` | ask the user to set the env var; never ask them to paste it in chat |
 | `pipeline init failed ... dinov3` | the endpoint's HF_TOKEN lacks DINOv3 access: approve it at https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m |
-| `GLB is N MB, over the ... budget` | lower `--texture-size` or `--triangles` |
+| `too big to return inline` / `storage delivery failed` | temporary storage is not configured or failed on the endpoint; report it, or retry with a lower `--texture-size` |
+| `download failed: HTTP 400` | the 15-minute download link expired; run the job again |
 | `timed out` | no worker was free or it was a slow cold start. Run again; try `--ping` first |
 | `HTTP 401` | wrong or revoked RunPod key |
 | odd or broken geometry | fix the reference image (single object, full 3/4 view, plain background), then try 2-3 seeds |

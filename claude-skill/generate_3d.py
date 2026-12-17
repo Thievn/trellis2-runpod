@@ -82,6 +82,40 @@ def glb_stats(data):
             "materials": len(gltf.get("materials", []))}
 
 
+def download(url):
+    """Stream a temporary GLB from its signed URL."""
+    req = urllib.request.Request(url, headers={"User-Agent": "trellis2-claude-skill/1.1"})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            chunks = []
+            while True:
+                c = r.read(1 << 20)
+                if not c:
+                    break
+                chunks.append(c)
+            return b"".join(chunks)
+    except urllib.error.HTTPError as e:
+        die(f"download failed: HTTP {e.code} (the link expires after 15 minutes)", 2)
+
+
+def delete_temp(delete_url):
+    """Ask the trellis-delete Edge Function to remove the temp file right away."""
+    req = urllib.request.Request(delete_url, data=b"{}", method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("User-Agent", "trellis2-claude-skill/1.1")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            res = json.loads(r.read().decode() or "{}")
+        if res.get("deleted"):
+            log("temp file removed from storage")
+            return "deleted"
+        log(f"temp cleanup returned: {res}")
+        return "cleanup response: " + str(res)[:200]
+    except Exception as e:
+        log(f"temp cleanup failed ({e}); the storage sweep removes leftovers older than 1 hour")
+        return f"cleanup failed: {e}"
+
+
 def main():
     p = argparse.ArgumentParser(description="Image -> textured GLB via TRELLIS.2 on RunPod Serverless")
     p.add_argument("image", nargs="?", help="reference image (PNG/JPG/WebP); a transparent PNG skips background removal")
@@ -96,6 +130,8 @@ def main():
     p.add_argument("--poll", type=float, default=4.0, help="seconds between status checks (default 4)")
     p.add_argument("--endpoint-id", help="override RUNPOD_TRELLIS_ENDPOINT_ID")
     p.add_argument("--ping", action="store_true", help="health check only: wakes a worker and reports load state")
+    p.add_argument("--delivery", choices=["auto", "inline", "url"], default="auto",
+                   help="auto: inline up to 6.5 MB, otherwise a temporary download link that is deleted after download")
     p.add_argument("--dry-run", action="store_true", help="validate inputs and print the request without sending it")
     a = p.parse_args()
 
@@ -120,6 +156,8 @@ def main():
         if a.triangles:
             settings["decimation_target"] = a.triangles
         job_input = {"image": base64.b64encode(raw).decode("ascii"), **settings, "webp": a.webp}
+        if a.delivery != "auto":
+            job_input["delivery"] = a.delivery
         if a.seed is not None:
             job_input["seed"] = a.seed
 
@@ -186,8 +224,21 @@ def main():
         print(json.dumps({"job_id": job_id, **output, "seconds": round(time.time() - start, 1)}, indent=2))
         return
 
-    data = base64.b64decode(output["glb_base64"])
-    stats = glb_stats(data)
+    cleanup = None
+    if output.get("glb_url"):
+        data = download(output["glb_url"])
+        cleanup = "pending"
+    elif output.get("glb_base64"):
+        data = base64.b64decode(output["glb_base64"])
+    else:
+        die("worker returned neither glb_base64 nor glb_url", 2)
+    try:
+        if not data:
+            raise ValueError("downloaded file is empty")
+        stats = glb_stats(data)
+    finally:
+        if cleanup == "pending" and output.get("delete_url"):
+            cleanup = delete_temp(output["delete_url"])
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "wb") as f:
         f.write(data)
@@ -208,6 +259,8 @@ def main():
         "execution_seconds": round((st.get("executionTime") or 0) / 1000, 1),
         "wall_seconds": round(time.time() - start, 1),
         "job_id": job_id,
+        "delivery": "supabase" if output.get("glb_url") else "inline",
+        "temp_cleanup": cleanup if cleanup is not None else "not needed (inline)",
     }
     with open(os.path.splitext(out)[0] + ".json", "w") as f:
         json.dump(report, f, indent=2)

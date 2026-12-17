@@ -57,3 +57,11 @@ TRELLIS.2 code and weights, CuMesh, FlexGEMM, o-voxel and BiRefNet are MIT. DINO
 and is downloaded at runtime, not redistributed. **nvdiffrast** (used by o-voxel to bake textures) is under the NVIDIA
 Source Code License, which allows non-commercial use only. Check that before selling generated assets, or switch to a
 DRTK-based fork (`TRELLIS_REF` build arg).
+
+## Large models (temporary storage)
+
+GLBs up to 6.5 MB are returned inline as glb_base64. Larger ones are uploaded to the private
+Supabase bucket trellis-tmp and returned as glb_url (signed, 15 min) plus delete_url
+(the trellis-delete Edge Function, HMAC-signed, 1 h). The client deletes the object right after
+downloading, and each upload first removes leftovers older than 1 hour. Needs endpoint env
+SUPABASE_URL and SUPABASE_SERVICE_KEY (RunPod secrets). Input delivery: auto | url | inline.
